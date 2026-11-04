@@ -1,6 +1,7 @@
 package com.emrbridge.backend.feature.fhir.converter;
 
 import com.emrbridge.backend.feature.emr.domain.EmrEncounter;
+import com.emrbridge.backend.feature.fhir.FhirIdentifierSystems;
 import org.hl7.fhir.r4.model.*;
 import org.springframework.stereotype.Component;
 
@@ -13,7 +14,7 @@ public class EncounterConverter {
         Encounter encounter = new Encounter();
 
         encounter.addIdentifier()
-                .setSystem("http://emrbridge.com/encounter-id")
+                .setSystem(FhirIdentifierSystems.ENCOUNTER_ID)
                 .setValue(emr.getSyntheaId());
 
         encounter.setStatus(Encounter.EncounterStatus.FINISHED);
@@ -24,13 +25,14 @@ public class EncounterConverter {
                     .setCode(emr.getEncounterClass()));
         }
 
-        encounter.setSubject(new Reference("Patient?identifier=" + emr.getPatient().getSyntheaPatientId()));
+        encounter.setSubject(new Reference(
+                FhirIdentifierSystems.patientRef(emr.getPatient().getSyntheaPatientId())));
 
         // Link visit to the treating hospital (FHIR Organization) so Analytics ETL
         // can populate hospital_dim / visit_facts.hospital_id.
         if (emr.getOrganization() != null && emr.getOrganization().getSyntheaId() != null) {
             Reference hospitalRef = new Reference(
-                    "Organization?identifier=http://emrbridge.com/organization-id|"
+                    "Organization?identifier=" + FhirIdentifierSystems.ORGANIZATION_ID + "|"
                             + emr.getOrganization().getSyntheaId());
             if (emr.getOrganization().getName() != null) {
                 hospitalRef.setDisplay(emr.getOrganization().getName());

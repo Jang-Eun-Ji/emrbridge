@@ -2,12 +2,14 @@ package com.emrbridge.backend.feature.analytics.controller;
 
 import com.emrbridge.backend.feature.analytics.dto.AnalyticsEtlResult;
 import com.emrbridge.backend.feature.analytics.dto.ConditionAnalysisDto;
+import com.emrbridge.backend.feature.analytics.dto.ConversionHistoryDto;
 import com.emrbridge.backend.feature.analytics.dto.DashboardSummaryDto;
 import com.emrbridge.backend.feature.analytics.dto.PatientDetailDto;
 import com.emrbridge.backend.feature.analytics.dto.PatientPageDto;
 import com.emrbridge.backend.feature.analytics.dto.PipelineStatusDto;
 import com.emrbridge.backend.feature.analytics.service.AnalyticsEtlService;
 import com.emrbridge.backend.feature.analytics.service.AnalyticsQueryService;
+import com.emrbridge.backend.feature.analytics.service.ConversionHistoryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,6 +19,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/analytics")
@@ -24,6 +28,7 @@ public class AnalyticsController {
 
     private final AnalyticsEtlService analyticsEtlService;
     private final AnalyticsQueryService analyticsQueryService;
+    private final ConversionHistoryService conversionHistoryService;
 
     /**
      * FHIR 서버에서 Patient/Encounter/Condition을 읽어 Analytics DB star schema에 적재합니다.
@@ -59,5 +64,13 @@ public class AnalyticsController {
     @GetMapping("/pipeline")
     public ResponseEntity<PipelineStatusDto> pipeline() {
         return ResponseEntity.ok(analyticsQueryService.getPipeline());
+    }
+
+    /**
+     * Recent EMR → FHIR → HAPI conversion/persist history rows written by Kafka consumers.
+     */
+    @GetMapping("/conversion-history")
+    public ResponseEntity<List<ConversionHistoryDto>> conversionHistory() {
+        return ResponseEntity.ok(conversionHistoryService.listRecent());
     }
 }

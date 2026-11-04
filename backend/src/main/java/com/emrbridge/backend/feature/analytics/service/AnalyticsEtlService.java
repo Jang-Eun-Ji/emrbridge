@@ -33,6 +33,7 @@ public class AnalyticsEtlService {
     private final DiseaseDimRepository diseaseDimRepository;
     private final TimeDimRepository timeDimRepository;
     private final HospitalDimRepository hospitalDimRepository;
+    private final PipelineStageService pipelineStageService;
 
     @Transactional(transactionManager = "analyticsTransactionManager")
     public AnalyticsEtlResult runEtl() {
@@ -166,7 +167,7 @@ public class AnalyticsEtlService {
         log.info("Analytics ETL 완료 - patients: {}, encounters: {}, hospitals: {}, visit_facts: {}",
                 patientDimRows, fhirEncounters.size() - skippedEncounters, hospitalByOrgKey.size(), visitFactRows);
 
-        return AnalyticsEtlResult.builder()
+        AnalyticsEtlResult result = AnalyticsEtlResult.builder()
                 .patientsFromFhir(fhirPatients.size())
                 .encountersFromFhir(fhirEncounters.size())
                 .conditionsFromFhir(fhirConditions.size())
@@ -179,6 +180,13 @@ public class AnalyticsEtlService {
                 .skippedPatients(skippedPatients)
                 .skippedEncounters(skippedEncounters)
                 .build();
+
+        pipelineStageService.recordSuccess(
+                PipelineStageService.ANALYTICS,
+                visitFactRows,
+                "Analytics ETL finished (visit_facts: " + visitFactRows + ")"
+        );
+        return result;
     }
 
     private PatientDim upsertPatient(

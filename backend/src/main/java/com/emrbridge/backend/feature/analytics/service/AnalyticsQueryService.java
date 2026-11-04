@@ -14,20 +14,17 @@ import com.emrbridge.backend.feature.analytics.dto.PatientDetailDto;
 import com.emrbridge.backend.feature.analytics.dto.PatientPageDto;
 import com.emrbridge.backend.feature.analytics.dto.PatientSummaryDto;
 import com.emrbridge.backend.feature.analytics.dto.PatientVisitDto;
-import com.emrbridge.backend.feature.analytics.dto.PipelineStageStatusDto;
 import com.emrbridge.backend.feature.analytics.dto.PipelineStatusDto;
 import com.emrbridge.backend.feature.analytics.dto.RegionSummaryDto;
 import com.emrbridge.backend.feature.analytics.repository.PatientDimRepository;
 import com.emrbridge.backend.feature.analytics.repository.VisitFactRepository;
 import com.emrbridge.backend.feature.auth.security.AuthUserPrincipal;
 import com.emrbridge.backend.feature.auth.security.SecurityUtils;
-import com.emrbridge.backend.feature.emr.repository.EmrPatientRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -39,8 +36,7 @@ public class AnalyticsQueryService {
 
     private final VisitFactRepository visitFactRepository;
     private final PatientDimRepository patientDimRepository;
-    private final EmrPatientRepository emrPatientRepository;
-    private final FhirExtractService fhirExtractService;
+    private final PipelineStageService pipelineStageService;
 
     @Transactional(transactionManager = "analyticsTransactionManager", readOnly = true)
     public DashboardSummaryDto getDashboard() {
@@ -153,50 +149,15 @@ public class AnalyticsQueryService {
         return new ConditionAnalysisDto(categories, diseases);
     }
 
+    /** Pipeline UI reads only Analytics DB (`pipeline_stage`), not live EMR/FHIR. */
+    @Transactional(transactionManager = "analyticsTransactionManager", readOnly = true)
     public PipelineStatusDto getPipeline() {
-        List<PipelineStageStatusDto> stages = new ArrayList<>();
-        stages.add(emrStage());
-        stages.add(fhirStage());
-        stages.add(analyticsStage());
-        return new PipelineStatusDto(stages);
+        return new PipelineStatusDto(pipelineStageService.listStages());
     }
 
     private String currentOrgFilter() {
         AuthUserPrincipal user = SecurityUtils.requireCurrentUser();
         return user.hospitalFilterOrgId();
-    }
-
-    private PipelineStageStatusDto emrStage() {
-        try {
-            long count = emrPatientRepository.count();
-            return stage("emr", count, null, "Row count from EMR emr_patient.");
-        } catch (Exception ex) {
-            return new PipelineStageStatusDto("emr", "failed", null, null, ex.getMessage());
-        }
-    }
-
-    private PipelineStageStatusDto fhirStage() {
-        try {
-            long count = fhirExtractService.countPatients();
-            return stage("fhir", count, null, "Patient resource count from HAPI FHIR.");
-        } catch (Exception ex) {
-            return new PipelineStageStatusDto("fhir", "failed", null, null, ex.getMessage());
-        }
-    }
-
-    private PipelineStageStatusDto analyticsStage() {
-        try {
-            // Pipeline status is unauthenticated — show overall (unscoped) counts.
-            long count = visitFactRepository.sumVisitCount(null);
-            return stage("analytics", count, null, "Visit count from Analytics visit_facts.");
-        } catch (Exception ex) {
-            return new PipelineStageStatusDto("analytics", "failed", null, null, ex.getMessage());
-        }
-    }
-
-    private static PipelineStageStatusDto stage(String key, long count, java.time.LocalDateTime lastRunAt, String message) {
-        String status = count > 0 ? "succeeded" : "idle";
-        return new PipelineStageStatusDto(key, status, count, lastRunAt, message);
     }
 
     private DiseaseSummaryDto toDiseaseSummary(Object[] row) {

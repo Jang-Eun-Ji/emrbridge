@@ -1,6 +1,7 @@
 package com.emrbridge.backend.feature.fhir.converter;
 
 import com.emrbridge.backend.feature.emr.domain.EmrAllergy;
+import com.emrbridge.backend.feature.fhir.FhirIdentifierSystems;
 import org.hl7.fhir.r4.model.*;
 import org.springframework.stereotype.Component;
 
@@ -10,10 +11,15 @@ public class AllergyConverter {
     public AllergyIntolerance toFhir(EmrAllergy emr) {
         AllergyIntolerance allergy = new AllergyIntolerance();
 
-        allergy.setPatient(new Reference("Patient?identifier=" + emr.getPatient().getSyntheaPatientId()));
+        allergy.addIdentifier()
+                .setSystem(FhirIdentifierSystems.ALLERGY_ID)
+                .setValue(String.valueOf(emr.getId()));
 
-        if (emr.getEncounter() != null) {
-            allergy.setEncounter(new Reference("Encounter?identifier=" + emr.getEncounter().getSyntheaId()));
+        allergy.setPatient(new Reference(FhirIdentifierSystems.patientRef(emr.getPatient().getSyntheaPatientId())));
+
+        if (emr.getEncounter() != null && emr.getEncounter().getSyntheaId() != null) {
+            allergy.setEncounter(new Reference(
+                    FhirIdentifierSystems.encounterRef(emr.getEncounter().getSyntheaId())));
         }
 
         if (emr.getCode() != null) {
@@ -28,13 +34,15 @@ public class AllergyConverter {
         if (emr.getAllergyType() != null) {
             try {
                 allergy.setType(AllergyIntolerance.AllergyIntoleranceType.fromCode(emr.getAllergyType().toLowerCase()));
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+            }
         }
 
         if (emr.getCategory() != null) {
             try {
                 allergy.addCategory(AllergyIntolerance.AllergyIntoleranceCategory.fromCode(emr.getCategory().toLowerCase()));
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+            }
         }
 
         allergy.setClinicalStatus(new CodeableConcept().addCoding(
@@ -43,7 +51,6 @@ public class AllergyConverter {
                         .setCode(emr.getStopDate() != null ? "inactive" : "active")
         ));
 
-        // 반응 추가
         if (emr.getReaction1Code() != null) {
             allergy.addReaction().addManifestation().addCoding()
                     .setCode(emr.getReaction1Code())

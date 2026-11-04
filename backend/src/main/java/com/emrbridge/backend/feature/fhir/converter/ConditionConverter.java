@@ -1,6 +1,7 @@
 package com.emrbridge.backend.feature.fhir.converter;
 
 import com.emrbridge.backend.feature.emr.domain.EmrCondition;
+import com.emrbridge.backend.feature.fhir.FhirIdentifierSystems;
 import org.hl7.fhir.r4.model.*;
 import org.springframework.stereotype.Component;
 
@@ -12,10 +13,16 @@ public class ConditionConverter {
     public Condition toFhir(EmrCondition emr) {
         Condition condition = new Condition();
 
-        condition.setSubject(new Reference("Patient?identifier=" + emr.getPatient().getSyntheaPatientId()));
+        condition.addIdentifier()
+                .setSystem(FhirIdentifierSystems.CONDITION_ID)
+                .setValue(String.valueOf(emr.getId()));
 
-        if (emr.getEncounter() != null) {
-            condition.setEncounter(new Reference("Encounter?identifier=" + emr.getEncounter().getSyntheaId()));
+        condition.setSubject(new Reference(
+                FhirIdentifierSystems.patientRef(emr.getPatient().getSyntheaPatientId())));
+
+        if (emr.getEncounter() != null && emr.getEncounter().getSyntheaId() != null) {
+            condition.setEncounter(new Reference(
+                    FhirIdentifierSystems.encounterRef(emr.getEncounter().getSyntheaId())));
         }
 
         if (emr.getCode() != null) {

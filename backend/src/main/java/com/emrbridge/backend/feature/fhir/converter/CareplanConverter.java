@@ -1,6 +1,7 @@
 package com.emrbridge.backend.feature.fhir.converter;
 
 import com.emrbridge.backend.feature.emr.domain.EmrCareplan;
+import com.emrbridge.backend.feature.fhir.FhirIdentifierSystems;
 import org.hl7.fhir.r4.model.*;
 import org.springframework.stereotype.Component;
 
@@ -13,16 +14,16 @@ public class CareplanConverter {
         CarePlan carePlan = new CarePlan();
 
         carePlan.addIdentifier()
-                .setSystem("http://emrbridge.com/careplan-id")
+                .setSystem(FhirIdentifierSystems.CAREPLAN_ID)
                 .setValue(emr.getSyntheaId());
 
         carePlan.setStatus(CarePlan.CarePlanStatus.COMPLETED);
         carePlan.setIntent(CarePlan.CarePlanIntent.PLAN);
+        carePlan.setSubject(new Reference(FhirIdentifierSystems.patientRef(emr.getPatient().getSyntheaPatientId())));
 
-        carePlan.setSubject(new Reference("Patient?identifier=" + emr.getPatient().getSyntheaPatientId()));
-
-        if (emr.getEncounter() != null) {
-            carePlan.setEncounter(new Reference("Encounter?identifier=" + emr.getEncounter().getSyntheaId()));
+        if (emr.getEncounter() != null && emr.getEncounter().getSyntheaId() != null) {
+            carePlan.setEncounter(new Reference(
+                    FhirIdentifierSystems.encounterRef(emr.getEncounter().getSyntheaId())));
         }
 
         if (emr.getCode() != null) {
@@ -34,8 +35,12 @@ public class CareplanConverter {
 
         if (emr.getStartDate() != null || emr.getStopDate() != null) {
             Period period = new Period();
-            if (emr.getStartDate() != null) period.setStartElement(toDateTimeTypeFromDate(emr.getStartDate()));
-            if (emr.getStopDate() != null) period.setEndElement(toDateTimeTypeFromDate(emr.getStopDate()));
+            if (emr.getStartDate() != null) {
+                period.setStartElement(toDateTimeTypeFromDate(emr.getStartDate()));
+            }
+            if (emr.getStopDate() != null) {
+                period.setEndElement(toDateTimeTypeFromDate(emr.getStopDate()));
+            }
             carePlan.setPeriod(period);
         }
 
