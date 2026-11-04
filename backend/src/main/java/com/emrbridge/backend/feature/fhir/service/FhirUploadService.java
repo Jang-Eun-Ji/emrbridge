@@ -2,6 +2,7 @@ package com.emrbridge.backend.feature.fhir.service;
 
 import ca.uhn.fhir.rest.api.MethodOutcome;
 import ca.uhn.fhir.rest.client.api.IGenericClient;
+import com.emrbridge.backend.feature.analytics.service.PipelineStageService;
 import com.emrbridge.backend.feature.emr.domain.*;
 import com.emrbridge.backend.feature.emr.repository.*;
 import com.emrbridge.backend.feature.fhir.converter.*;
@@ -42,6 +43,7 @@ public class FhirUploadService {
     private final AllergyConverter allergyConverter;
     private final ImmunizationConverter immunizationConverter;
     private final CareplanConverter careplanConverter;
+    private final PipelineStageService pipelineStageService;
 
     public Map<String, Integer> uploadAll() {
         Map<String, Integer> result = new LinkedHashMap<>();
@@ -56,6 +58,13 @@ public class FhirUploadService {
         result.put("allergies",      uploadAllAllergies());
         result.put("immunizations",  uploadAllImmunizations());
         result.put("careplans",      uploadAllCareplans());
+
+        long patientCount = result.getOrDefault("patients", 0);
+        pipelineStageService.recordSuccess(
+                PipelineStageService.FHIR,
+                patientCount,
+                "FHIR upload finished (patients uploaded: " + patientCount + ")"
+        );
         return result;
     }
 
@@ -180,7 +189,14 @@ public class FhirUploadService {
         int count = 0;
         for (EmrCondition emr : conditionRepo.findAllWithPatientAndEncounter()) {
             try {
-                fhirClient.create().resource(conditionConverter.toFhir(emr)).execute();
+                fhirClient.create()
+                        .resource(conditionConverter.toFhir(emr))
+                        .conditional()
+                        .where(Condition.IDENTIFIER.exactly()
+                                .systemAndIdentifier(
+                                        "http://emrbridge.com/condition-id",
+                                        String.valueOf(emr.getId())))
+                        .execute();
                 count++;
             } catch (Exception e) {
                 log.error("Condition 전송 실패 - id: {}, error: {}", emr.getId(), e.getMessage());

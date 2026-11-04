@@ -1,6 +1,7 @@
 package com.emrbridge.backend.feature.fhir.converter;
 
 import com.emrbridge.backend.feature.emr.domain.EmrMedication;
+import com.emrbridge.backend.feature.fhir.FhirIdentifierSystems;
 import org.hl7.fhir.r4.model.*;
 import org.springframework.stereotype.Component;
 
@@ -12,13 +13,17 @@ public class MedicationConverter {
     public MedicationRequest toFhir(EmrMedication emr) {
         MedicationRequest request = new MedicationRequest();
 
+        request.addIdentifier()
+                .setSystem(FhirIdentifierSystems.MEDICATION_ID)
+                .setValue(String.valueOf(emr.getId()));
+
         request.setStatus(MedicationRequest.MedicationRequestStatus.COMPLETED);
         request.setIntent(MedicationRequest.MedicationRequestIntent.ORDER);
+        request.setSubject(new Reference(FhirIdentifierSystems.patientRef(emr.getPatient().getSyntheaPatientId())));
 
-        request.setSubject(new Reference("Patient?identifier=" + emr.getPatient().getSyntheaPatientId()));
-
-        if (emr.getEncounter() != null) {
-            request.setEncounter(new Reference("Encounter?identifier=" + emr.getEncounter().getSyntheaId()));
+        if (emr.getEncounter() != null && emr.getEncounter().getSyntheaId() != null) {
+            request.setEncounter(new Reference(
+                    FhirIdentifierSystems.encounterRef(emr.getEncounter().getSyntheaId())));
         }
 
         if (emr.getCode() != null) {

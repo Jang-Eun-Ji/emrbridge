@@ -46,6 +46,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/emr/**", "/api/fhir/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/analytics/etl/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/analytics/pipeline").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/analytics/conversion-history").permitAll()
                         // Analytics read APIs: hospital-scoped, require JWT
                         .requestMatchers(
                                 "/api/analytics/dashboard",

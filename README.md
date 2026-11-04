@@ -10,16 +10,25 @@ This is a portfolio project that demonstrates healthcare interoperability (FHIR-
 
 ## Overview
 
-Healthcare systems rarely share a single schema. EMR Bridge models a realistic data path in four steps:
+Healthcare systems rarely share a single schema. EMR Bridge models a realistic data path with an event-driven FHIR lane:
 
 1. **Ingest** multi-table Synthea CSV files into a relational EMR database.
-2. **Convert** clinical entities into **FHIR R4** resources and upload them to a HAPI FHIR server.
-3. **Extract and load** Patient, Encounter, and Condition data into an analytics star schema.
-4. **Visualize** dashboards, patient lists, condition analysis, and pipeline status in an Angular UI.
+2. **Publish** `emr.patient.created` Kafka events after EMR patient registration.
+3. **Convert** (consumer) EMR patients to **FHIR R4** JSON → `fhir.resource.converted`.
+4. **Persist** (consumer) resources to HAPI FHIR → `fhir.resource.persisted`.
+5. **Record** conversion/load history + pipeline status in Analytics.
+6. **Extract and load** Patient/Encounter/Condition into an analytics star schema (optional ETL).
+7. **Visualize** dashboards, patient lists, condition analysis, and pipeline status in an Angular UI.
 
 ```text
-Synthea CSV  →  EMR Postgres  →  HAPI FHIR (R4)  →  Analytics Postgres  →  Angular UI
-                 (operational)     (interoperability)   (star schema)         (charts)
+Synthea CSV → EMR Postgres
+                → Kafka emr.<resourceType>.created
+                  (Organization, Practitioner, Patient, Encounter, Condition,
+                   Observation, Medication, Procedure, Allergy, Immunization, Careplan)
+                → FHIR convert consumer → fhir.resource.converted
+                → HAPI persist consumer (ensures missing Patient/Encounter/Organization parents)
+                → fhir.resource.persisted → conversion_history + pipeline_stage
+                → (optional) Analytics ETL → Angular UI
 ```
 
 ---
@@ -28,8 +37,9 @@ Synthea CSV  →  EMR Postgres  →  HAPI FHIR (R4)  →  Analytics Postgres  �
 
 | Layer | Technologies |
 | --- | --- |
-| Backend | Java 21, Spring Boot, Spring Data JPA, Spring Security (JWT), Spring Batch, Flyway, OpenCSV |
+| Backend | Java 21, Spring Boot, Spring Data JPA, Spring Security (JWT), Spring Batch, Spring Kafka, Flyway, OpenCSV |
 | FHIR | HAPI FHIR client, FHIR R4, HAPI FHIR server (Docker) |
+| Messaging | Apache Kafka (KRaft) |
 | Databases | PostgreSQL × 3 (EMR, FHIR store, Analytics) |
 | Frontend | Angular, Angular Material, ECharts |
 | Infra | Docker Compose |
@@ -41,10 +51,16 @@ Synthea CSV  →  EMR Postgres  →  HAPI FHIR (R4)  →  Analytics Postgres  �
 ```mermaid
 flowchart LR
   CSV[Synthea CSV] --> EMR[(EMR DB)]
-  EMR --> CONV[FHIR converters]
-  CONV --> HAPI[HAPI FHIR Server]
+  EMR -->|emr.patient.created| K1[Kafka]
+  K1 --> CONV[FHIR convert consumer]
+  CONV -->|fhir.resource.converted| K2[Kafka]
+  K2 --> PERS[HAPI persist consumer]
+  PERS --> HAPI[HAPI FHIR Server]
+  PERS -->|fhir.resource.persisted| K3[Kafka]
+  K3 --> HIST[History consumer]
+  HIST --> AN[(Analytics DB)]
   HAPI --> ETL[Analytics ETL]
-  ETL --> AN[(Analytics DB<br/>star schema)]
+  ETL --> AN
   AN --> API[Spring REST API]
   API --> UI[Angular dashboard]
 ```
@@ -53,9 +69,10 @@ flowchart LR
 
 **Backend modules:**
 
-- `feature/emr` — CSV import into operational EMR tables  
-- `feature/fhir` — domain → FHIR R4 conversion & upload  
-- `feature/analytics` — FHIR extract → star schema ETL & query APIs  
+- `feature/emr` — CSV import into operational EMR tables; publishes Kafka patient-created events  
+- `feature/fhir` — domain → FHIR R4 converters (also used by Kafka convert consumer) & sync upload APIs  
+- `feature/kafka` — topics, producers, convert / persist / history consumers  
+- `feature/analytics` — FHIR extract → star schema ETL, conversion history, pipeline status  
 - `feature/auth` — JWT login, role-based access (admin vs hospital-scoped users)
 
 ---
@@ -97,7 +114,7 @@ emrbridge/
 ### 1. Start infrastructure
 
 ```bash
-docker compose up -d emr-db fhir-db analytics-db hapi-fhir
+docker compose up -d emr-db fhir-db analytics-db hapi-fhir kafka
 ```
 
 | Service | Host port |
@@ -106,6 +123,7 @@ docker compose up -d emr-db fhir-db analytics-db hapi-fhir
 | FHIR Postgres | `5433` |
 | Analytics Postgres | `5434` |
 | HAPI FHIR | `8081` |
+| Kafka | `9092` |
 
 Local DB credentials are **development defaults only** (see `docker-compose.yml` / `backend/src/main/resources/application.yml`). Do not reuse them outside local demos.
 
@@ -130,12 +148,16 @@ npm start
 
 UI: `http://localhost:4200` — `/api` is proxied to the backend.
 
-### Typical demo flow
+### Typical demo flow (Kafka pipeline)
 
-1. Import Synthea CSV into the EMR DB (`/api/emr/...`)  
-2. Convert & upload to HAPI FHIR (`/api/fhir/...`)  
-3. Run analytics ETL (`POST /api/analytics/etl/run`)  
-4. Explore the Dashboard, Patients, Conditions, and Pipeline screens in the UI.
+1. Import Synthea CSV into the EMR DB (`POST /api/emr/import/import/all`)  
+   — after commit, all clinical resource types are published to `emr.<type>.created`
+2. Consumers convert → ensure parents on HAPI if needed → persist → write history
+3. Inspect: `GET /api/analytics/conversion-history` and Pipeline UI  
+4. (Optional) Re-publish everything: `POST /api/emr/pipeline/publish-clinical`  
+5. (Optional) Sync bulk FHIR upload still available: `POST /api/fhir/upload/all`  
+6. Run analytics ETL (`POST /api/analytics/etl/run`)  
+7. Explore the Dashboard, Patients, Conditions, and Pipeline screens in the UI.
 
 These endpoints are listed in the Swagger UI.
 

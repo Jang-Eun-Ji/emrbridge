@@ -1,6 +1,7 @@
 package com.emrbridge.backend.feature.fhir.converter;
 
 import com.emrbridge.backend.feature.emr.domain.EmrProcedure;
+import com.emrbridge.backend.feature.fhir.FhirIdentifierSystems;
 import org.hl7.fhir.r4.model.*;
 import org.springframework.stereotype.Component;
 
@@ -12,12 +13,16 @@ public class ProcedureConverter {
     public Procedure toFhir(EmrProcedure emr) {
         Procedure procedure = new Procedure();
 
+        procedure.addIdentifier()
+                .setSystem(FhirIdentifierSystems.PROCEDURE_ID)
+                .setValue(String.valueOf(emr.getId()));
+
         procedure.setStatus(Procedure.ProcedureStatus.COMPLETED);
+        procedure.setSubject(new Reference(FhirIdentifierSystems.patientRef(emr.getPatient().getSyntheaPatientId())));
 
-        procedure.setSubject(new Reference("Patient?identifier=" + emr.getPatient().getSyntheaPatientId()));
-
-        if (emr.getEncounter() != null) {
-            procedure.setEncounter(new Reference("Encounter?identifier=" + emr.getEncounter().getSyntheaId()));
+        if (emr.getEncounter() != null && emr.getEncounter().getSyntheaId() != null) {
+            procedure.setEncounter(new Reference(
+                    FhirIdentifierSystems.encounterRef(emr.getEncounter().getSyntheaId())));
         }
 
         if (emr.getCode() != null) {

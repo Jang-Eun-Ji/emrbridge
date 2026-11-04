@@ -1,8 +1,11 @@
 package com.emrbridge.backend.feature.emr.service;
 
+import com.emrbridge.backend.feature.analytics.service.PipelineStageService;
 import com.emrbridge.backend.feature.emr.domain.*;
 import com.emrbridge.backend.feature.emr.dto.*;
 import com.emrbridge.backend.feature.emr.repository.*;
+import com.emrbridge.backend.feature.kafka.producer.EmrClinicalBatch;
+import com.emrbridge.backend.feature.kafka.producer.EmrResourceEventPublisher;
 
 import com.opencsv.bean.CsvToBean;
 import com.opencsv.bean.CsvToBeanBuilder;
@@ -53,6 +56,8 @@ public class SyntheaImportService {
     private final EmrImmunizationRepository immunizationRepo;
     private final EmrCareplanRepository careplanRepo;
     private final EntityManager entityManager;
+    private final PipelineStageService pipelineStageService;
+    private final EmrResourceEventPublisher emrResourceEventPublisher;
 
     @Value("${csv.import.path}")
     private String csvImportPath;
@@ -89,17 +94,50 @@ public class SyntheaImportService {
                 .collect(Collectors.toMap(EmrEncounter::getSyntheaId, e -> e));
 
         Map<String, Integer> result = new LinkedHashMap<>();
-        result.put("organizations",  importOrganizations());
-        result.put("providers",      importProviders());
-        result.put("patients",       importPatients());
-        result.put("encounters",     importEncounters());
-        result.put("conditions",     importConditions());
-        result.put("observations",   importObservations());
-        result.put("medications",    importMedications());
-        result.put("procedures",     importProcedures());
-        result.put("allergies",      importAllergies());
-        result.put("immunizations",  importImmunizations());
-        result.put("careplans",      importCareplans());
+        List<EmrOrganization> importedOrgs = importOrganizationsAndCollect();
+        result.put("organizations",  importedOrgs.size());
+        List<EmrProvider> importedProviders = importProvidersAndCollect();
+        result.put("providers",      importedProviders.size());
+        List<EmrPatient> importedPatients = importPatientsAndCollect();
+        result.put("patients",       importedPatients.size());
+        List<EmrEncounter> importedEncounters = importEncountersAndCollect();
+        result.put("encounters",     importedEncounters.size());
+        List<EmrCondition> importedConditions = importConditionsAndCollect();
+        result.put("conditions",     importedConditions.size());
+        List<EmrObservation> importedObservations = importObservationsAndCollect();
+        result.put("observations",   importedObservations.size());
+        List<EmrMedication> importedMedications = importMedicationsAndCollect();
+        result.put("medications",    importedMedications.size());
+        List<EmrProcedure> importedProcedures = importProceduresAndCollect();
+        result.put("procedures",     importedProcedures.size());
+        List<EmrAllergy> importedAllergies = importAllergiesAndCollect();
+        result.put("allergies",      importedAllergies.size());
+        List<EmrImmunization> importedImmunizations = importImmunizationsAndCollect();
+        result.put("immunizations",  importedImmunizations.size());
+        List<EmrCareplan> importedCareplans = importCareplansAndCollect();
+        result.put("careplans",      importedCareplans.size());
+
+        long patientCount = importedPatients.size();
+        pipelineStageService.recordSuccess(
+                PipelineStageService.EMR,
+                patientCount,
+                "EMR CSV import finished; Kafka events queued for all clinical resource types"
+        );
+        // After commit: Org → Practitioner → Patient → Encounter → clinical children.
+        // Persist consumer ensures missing parents on HAPI if a child arrives first.
+        emrResourceEventPublisher.publishClinicalBatchAfterCommit(new EmrClinicalBatch(
+                importedOrgs,
+                importedProviders,
+                importedPatients,
+                importedEncounters,
+                importedConditions,
+                importedObservations,
+                importedMedications,
+                importedProcedures,
+                importedAllergies,
+                importedImmunizations,
+                importedCareplans
+        ));
         return result;
     }
 
@@ -110,14 +148,15 @@ public class SyntheaImportService {
      * @return number of rows processed (inserted or updated)
      */
     public int importOrganizations() {
+        return importOrganizationsAndCollect().size();
+    }
+
+    public List<EmrOrganization> importOrganizationsAndCollect() {
         List<OrganizationCsvRow> rows = parseCsv("organizations.csv", OrganizationCsvRow.class);
-        int count = 0;
+        List<EmrOrganization> saved = new ArrayList<>();
         for (OrganizationCsvRow r : rows) {
-            // Skip malformed rows with no id - cannot upsert without a key.
             if (r.getId() == null || r.getId().isBlank()) continue;
 
-            // Look up existing row by natural key; reuse it if found (update),
-            // otherwise start a new entity (insert).
             EmrOrganization org = organizationCache.getOrDefault(
                     r.getId(), EmrOrganization.builder().syntheaId(r.getId()).build());
 
@@ -130,11 +169,11 @@ public class SyntheaImportService {
             org.setLon(parseDouble(r.getLon()));
             org.setPhone(r.getPhone());
 
-            orgRepo.save(org); // INSERT if id is null, UPDATE otherwise (JPA save semantics)
+            orgRepo.save(org);
             organizationCache.put(r.getId(), org);
-            count++;
+            saved.add(org);
         }
-        return count;
+        return saved;
     }
 
     /**
@@ -144,8 +183,12 @@ public class SyntheaImportService {
      * @return number of rows processed (inserted or updated)
      */
     public int importProviders() {
+        return importProvidersAndCollect().size();
+    }
+
+    public List<EmrProvider> importProvidersAndCollect() {
         List<ProviderCsvRow> rows = parseCsv("providers.csv", ProviderCsvRow.class);
-        int count = 0;
+        List<EmrProvider> saved = new ArrayList<>();
         for (ProviderCsvRow r : rows) {
             if (r.getId() == null || r.getId().isBlank()) continue;
 
@@ -168,9 +211,9 @@ public class SyntheaImportService {
 
             providerRepo.save(provider);
             providerCache.put(r.getId(), provider);
-            count++;
+            saved.add(provider);
         }
-        return count;
+        return saved;
     }
 
     /**
@@ -181,41 +224,48 @@ public class SyntheaImportService {
      * @throws RuntimeException if patients.csv cannot be read or parsed
      */
     public int importPatients() {
+        return importPatientsAndCollect().size();
+    }
+
+    /**
+     * Same as {@link #importPatients()} but returns the saved entities so the
+     * caller can publish Kafka {@code emr.patient.created} events after commit.
+     */
+    public List<EmrPatient> importPatientsAndCollect() {
         List<PatientCsvRow> rows = parseCsv("patients.csv", PatientCsvRow.class);
+        List<EmrPatient> saved = new ArrayList<>();
 
-        int count = 0;
-
-            for (PatientCsvRow row : rows) {
-                if (row.getId() == null || row.getId().isBlank()) {
-                    continue;
-                }
-
-                EmrPatient patient = patientCache.getOrDefault(
-                        row.getId(), EmrPatient.builder().syntheaPatientId(row.getId()).build());
-                patient.setSsn(row.getSsn());
-                patient.setFirstName(row.getFirst());
-                patient.setLastName(row.getLast());
-                patient.setGender(row.getGender());
-                patient.setBirthDate(parseDate(row.getBirthDate()));
-                patient.setDeathDate(parseDate(row.getDeathDate()));
-                patient.setRace(row.getRace());
-                patient.setEthnicity(row.getEthnicity());
-                patient.setAddress(row.getAddress());
-                patient.setCity(row.getCity());
-                patient.setState(row.getState());
-                patient.setCounty(row.getCounty());
-                patient.setZip(row.getZip());
-                patient.setLat(parseDouble(row.getLat()));
-                patient.setLon(parseDouble(row.getLon()));
-                patient.setHealthcareExpenses(parseBigDecimal(row.getHealthcareExpenses()));
-                patient.setHealthcareCoverage(parseBigDecimal(row.getHealthcareCoverage()));
-
-                patientRepo.save(patient);
-                patientCache.put(row.getId(), patient); // keep cache in sync after save
-                count++;
+        for (PatientCsvRow row : rows) {
+            if (row.getId() == null || row.getId().isBlank()) {
+                continue;
             }
 
-            return count;
+            EmrPatient patient = patientCache.getOrDefault(
+                    row.getId(), EmrPatient.builder().syntheaPatientId(row.getId()).build());
+            patient.setSsn(row.getSsn());
+            patient.setFirstName(row.getFirst());
+            patient.setLastName(row.getLast());
+            patient.setGender(row.getGender());
+            patient.setBirthDate(parseDate(row.getBirthDate()));
+            patient.setDeathDate(parseDate(row.getDeathDate()));
+            patient.setRace(row.getRace());
+            patient.setEthnicity(row.getEthnicity());
+            patient.setAddress(row.getAddress());
+            patient.setCity(row.getCity());
+            patient.setState(row.getState());
+            patient.setCounty(row.getCounty());
+            patient.setZip(row.getZip());
+            patient.setLat(parseDouble(row.getLat()));
+            patient.setLon(parseDouble(row.getLon()));
+            patient.setHealthcareExpenses(parseBigDecimal(row.getHealthcareExpenses()));
+            patient.setHealthcareCoverage(parseBigDecimal(row.getHealthcareCoverage()));
+
+            patientRepo.save(patient);
+            patientCache.put(row.getId(), patient);
+            saved.add(patient);
+        }
+
+        return saved;
     }
 
     /**
@@ -227,8 +277,15 @@ public class SyntheaImportService {
      * @return number of rows processed (inserted or updated)
      */
     public int importEncounters() {
+        return importEncountersAndCollect().size();
+    }
+
+    /**
+     * Same as {@link #importEncounters()} but returns saved entities for Kafka publish.
+     */
+    public List<EmrEncounter> importEncountersAndCollect() {
         List<EncounterCsvRow> rows = parseCsv("encounters.csv", EncounterCsvRow.class);
-        int count = 0;
+        List<EmrEncounter> saved = new ArrayList<>();
         for (EncounterCsvRow r : rows) {
             if (r.getId() == null || r.getId().isBlank()) continue;
 
@@ -257,9 +314,9 @@ public class SyntheaImportService {
 
             encounterRepo.save(encounter);
             encounterCache.put(r.getId(), encounter);
-            count++;
+            saved.add(encounter);
         }
-        return count;
+        return saved;
     }
 
     /**
@@ -271,6 +328,13 @@ public class SyntheaImportService {
      * @return number of rows newly inserted (exact duplicates are skipped)
      */
     public int importConditions() {
+        return importConditionsAndCollect().size();
+    }
+
+    /**
+     * Same as {@link #importConditions()} but returns newly inserted entities for Kafka publish.
+     */
+    public List<EmrCondition> importConditionsAndCollect() {
         List<ConditionCsvRow> rows = parseCsv("conditions.csv", ConditionCsvRow.class);
 
         Set<String> existingKeys = conditionRepo.findAll().stream()
@@ -280,7 +344,7 @@ public class SyntheaImportService {
                         c.getCode(), c.getStartDate()))
                 .collect(Collectors.toCollection(HashSet::new));
 
-        int count = 0;
+        List<EmrCondition> saved = new ArrayList<>();
         int pendingSinceFlush = 0;
 
         for (ConditionCsvRow r : rows) {
@@ -307,7 +371,7 @@ public class SyntheaImportService {
                     .build();
 
             conditionRepo.save(condition);
-            count++;
+            saved.add(condition);
             pendingSinceFlush++;
 
             if (pendingSinceFlush >= 1000) {
@@ -320,7 +384,7 @@ public class SyntheaImportService {
             entityManager.flush();
         }
 
-        return count;
+        return saved;
     }
 
     /**
@@ -352,10 +416,12 @@ public class SyntheaImportService {
      * @return number of rows newly inserted (exact duplicates are skipped)
      */
     public int importObservations() {
+        return importObservationsAndCollect().size();
+    }
+
+    public List<EmrObservation> importObservationsAndCollect() {
         List<ObservationCsvRow> rows = parseCsv("observations.csv", ObservationCsvRow.class);
 
-        // Load all existing observation keys into memory once, instead of
-        // querying per row. Uses a composite string key for fast Set lookups.
         Set<String> existingKeys = observationRepo.findAll().stream()
                 .map(o -> buildObservationKey(
                         o.getPatient() != null ? o.getPatient().getId() : null,
@@ -363,7 +429,7 @@ public class SyntheaImportService {
                         o.getCode(), o.getObsDate(), o.getValue()))
                 .collect(Collectors.toCollection(HashSet::new));
 
-        int count = 0;
+        List<EmrObservation> saved = new ArrayList<>();
         int pendingSinceFlush = 0;
 
         for (ObservationCsvRow r : rows) {
@@ -377,9 +443,8 @@ public class SyntheaImportService {
                     encounter != null ? encounter.getId() : null,
                     r.getCode(), obsDate, r.getValue());
 
-            // In-memory duplicate check - no DB round trip.
             if (existingKeys.contains(key)) continue;
-            existingKeys.add(key); // guard against duplicates within this same CSV file
+            existingKeys.add(key);
 
             EmrObservation observation = EmrObservation.builder()
                     .patient(patient)
@@ -394,24 +459,20 @@ public class SyntheaImportService {
                     .build();
 
             observationRepo.save(observation);
-            count++;
+            saved.add(observation);
             pendingSinceFlush++;
 
-            // Flush periodically so Hibernate groups pending inserts into
-            // batched statements (see hibernate.jdbc.batch_size). The
-            // persistence context is deliberately not cleared - see javadoc.
             if (pendingSinceFlush >= 1000) {
                 entityManager.flush();
                 pendingSinceFlush = 0;
             }
         }
 
-        // Flush any remaining rows that didn't reach a full batch.
         if (pendingSinceFlush > 0) {
             entityManager.flush();
         }
 
-        return count;
+        return saved;
     }
 
     /**
@@ -432,6 +493,10 @@ public class SyntheaImportService {
      * @return number of rows newly inserted (exact duplicates are skipped)
      */
     public int importMedications() {
+        return importMedicationsAndCollect().size();
+    }
+
+    public List<EmrMedication> importMedicationsAndCollect() {
         List<MedicationCsvRow> rows = parseCsv("medications.csv", MedicationCsvRow.class);
 
         Set<String> existingKeys = medicationRepo.findAll().stream()
@@ -441,7 +506,7 @@ public class SyntheaImportService {
                         m.getCode(), m.getStartTime(), m.getDispenses()))
                 .collect(Collectors.toCollection(HashSet::new));
 
-        int count = 0;
+        List<EmrMedication> saved = new ArrayList<>();
         int pendingSinceFlush = 0;
 
         for (MedicationCsvRow r : rows) {
@@ -475,7 +540,7 @@ public class SyntheaImportService {
                     .build();
 
             medicationRepo.save(medication);
-            count++;
+            saved.add(medication);
             pendingSinceFlush++;
 
             if (pendingSinceFlush >= 1000) {
@@ -488,7 +553,7 @@ public class SyntheaImportService {
             entityManager.flush();
         }
 
-        return count;
+        return saved;
     }
 
     /**
@@ -509,6 +574,10 @@ public class SyntheaImportService {
      * @return number of rows newly inserted (exact duplicates are skipped)
      */
     public int importProcedures() {
+        return importProceduresAndCollect().size();
+    }
+
+    public List<EmrProcedure> importProceduresAndCollect() {
         List<ProcedureCsvRow> rows = parseCsv("procedures.csv", ProcedureCsvRow.class);
 
         Set<String> existingKeys = procedureRepo.findAll().stream()
@@ -518,7 +587,7 @@ public class SyntheaImportService {
                         p.getCode(), p.getProcDate(), p.getBaseCost()))
                 .collect(Collectors.toCollection(HashSet::new));
 
-        int count = 0;
+        List<EmrProcedure> saved = new ArrayList<>();
         int pendingSinceFlush = 0;
 
         for (ProcedureCsvRow r : rows) {
@@ -548,7 +617,7 @@ public class SyntheaImportService {
                     .build();
 
             procedureRepo.save(procedure);
-            count++;
+            saved.add(procedure);
             pendingSinceFlush++;
 
             if (pendingSinceFlush >= 1000) {
@@ -561,7 +630,7 @@ public class SyntheaImportService {
             entityManager.flush();
         }
 
-        return count;
+        return saved;
     }
 
     /**
@@ -582,6 +651,10 @@ public class SyntheaImportService {
      * @return number of rows newly inserted (exact duplicates are skipped)
      */
     public int importImmunizations() {
+        return importImmunizationsAndCollect().size();
+    }
+
+    public List<EmrImmunization> importImmunizationsAndCollect() {
         List<ImmunizationCsvRow> rows = parseCsv("immunizations.csv", ImmunizationCsvRow.class);
 
         Set<String> existingKeys = immunizationRepo.findAll().stream()
@@ -591,7 +664,7 @@ public class SyntheaImportService {
                         i.getCode(), i.getImmDate(), i.getBaseCost()))
                 .collect(Collectors.toCollection(HashSet::new));
 
-        int count = 0;
+        List<EmrImmunization> saved = new ArrayList<>();
         int pendingSinceFlush = 0;
 
         for (ImmunizationCsvRow r : rows) {
@@ -619,7 +692,7 @@ public class SyntheaImportService {
                     .build();
 
             immunizationRepo.save(immunization);
-            count++;
+            saved.add(immunization);
             pendingSinceFlush++;
 
             if (pendingSinceFlush >= 1000) {
@@ -632,7 +705,7 @@ public class SyntheaImportService {
             entityManager.flush();
         }
 
-        return count;
+        return saved;
     }
 
     /**
@@ -652,6 +725,10 @@ public class SyntheaImportService {
      * @return number of rows newly inserted (exact duplicates are skipped)
      */
     public int importAllergies() {
+        return importAllergiesAndCollect().size();
+    }
+
+    public List<EmrAllergy> importAllergiesAndCollect() {
         List<AllergyCsvRow> rows = parseCsv("allergies.csv", AllergyCsvRow.class);
 
         Set<String> existingKeys = allergyRepo.findAll().stream()
@@ -661,7 +738,7 @@ public class SyntheaImportService {
                         a.getCode()))
                 .collect(Collectors.toCollection(HashSet::new));
 
-        int count = 0;
+        List<EmrAllergy> saved = new ArrayList<>();
         int pendingSinceFlush = 0;
 
         for (AllergyCsvRow r : rows) {
@@ -694,7 +771,7 @@ public class SyntheaImportService {
                     .build();
 
             allergyRepo.save(allergy);
-            count++;
+            saved.add(allergy);
             pendingSinceFlush++;
 
             if (pendingSinceFlush >= 1000) {
@@ -707,7 +784,7 @@ public class SyntheaImportService {
             entityManager.flush();
         }
 
-        return count;
+        return saved;
     }
 
     /**
@@ -726,8 +803,12 @@ public class SyntheaImportService {
      * @return number of rows processed (inserted or updated)
      */
     public int importCareplans() {
+        return importCareplansAndCollect().size();
+    }
+
+    public List<EmrCareplan> importCareplansAndCollect() {
         List<CareplanCsvRow> rows = parseCsv("careplans.csv", CareplanCsvRow.class);
-        int count = 0;
+        List<EmrCareplan> saved = new ArrayList<>();
         for (CareplanCsvRow r : rows) {
             if (r.getId() == null || r.getId().isBlank()) continue;
 
@@ -749,9 +830,9 @@ public class SyntheaImportService {
             careplan.setReasonDescription(r.getReasonDescription());
 
             careplanRepo.save(careplan);
-            count++;
+            saved.add(careplan);
         }
-        return count;
+        return saved;
     }
 
     // ── 공통 유틸 ──────────────────────────────────────
