@@ -10,6 +10,9 @@ This is a portfolio project that demonstrates healthcare interoperability (FHIR-
 
 ## Overview
 
+<img width="1710" height="948" alt="Screenshot 2026-11-04 at 7 12 42 PM" src="https://github.com/user-attachments/assets/49631be0-513a-4786-84b6-4f6473015deb" />
+<img width="1710" height="946" alt="Screenshot 2026-11-04 at 7 14 46 PM" src="https://github.com/user-attachments/assets/e65f7877-93f8-465c-b1a9-dbaa3660d715" />
+
 Healthcare systems rarely share a single schema. EMR Bridge models a realistic data path with an **event-driven FHIR lane**:
 
 1. **Ingest** multi-table Synthea CSV files into a relational EMR database.
@@ -20,6 +23,9 @@ Healthcare systems rarely share a single schema. EMR Bridge models a realistic d
 5. **Record** conversion/load history (`conversion_history`) + pipeline stage status in Analytics.
 6. **Extract and load** Patient/Encounter/Condition into an analytics star schema (optional ETL).
 7. **Visualize** dashboards, patient lists, condition analysis, and pipeline status in an Angular UI.
+
+
+
 
 **Kafka-published EMR resource types:**
 
