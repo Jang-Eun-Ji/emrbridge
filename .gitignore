@@ -29,3 +29,11 @@ postgres-data/
 *.pem
 *.p12
 *.jks
+
+# Terraform
+infra/.terraform/
+infra/*.tfstate
+infra/*.tfstate.*
+infra/crash.log
+infra/override.tf
+infra/override.tf.json

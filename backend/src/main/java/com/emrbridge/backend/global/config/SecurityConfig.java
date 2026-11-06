@@ -39,9 +39,10 @@ public class SecurityConfig {
                         .accessDeniedHandler(accessDeniedHandler())
                 )
                 .authorizeHttpRequests(auth -> auth
-                        // Auth + docs
+                        // Auth + docs + health probes
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                         // Pipeline / data movement: no login (EMR ↔ FHIR ↔ Analytics ETL)
                         .requestMatchers("/api/emr/**", "/api/fhir/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/analytics/etl/**").permitAll()
