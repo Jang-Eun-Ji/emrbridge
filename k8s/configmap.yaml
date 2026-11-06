@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: emrbridge-config
+  namespace: emrbridge
+data:
+  # Cloud SQL private IP (from terraform output cloud_sql_private_ip)
+  CLOUD_SQL_HOST: "10.218.0.3"
+  SPRING_PROFILES_ACTIVE: "prod"
+  SPRING_DATASOURCE_URL: "jdbc:postgresql://10.218.0.3:5432/emrbridge"
+  SPRING_DATASOURCE_USERNAME: "emrbridge"
+  SPRING_ANALYTICS_DB_DATASOURCE_URL: "jdbc:postgresql://10.218.0.3:5432/analytics"
+  SPRING_ANALYTICS_DB_DATASOURCE_USERNAME: "analytics"
+  KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
+  FHIR_SERVER_URL: "http://hapi-fhir:8080/fhir"
+  APP_JWT_EXPIRATION_MS: "86400000"
+  # HAPI FHIR
+  HAPI_DB_URL: "jdbc:postgresql://10.218.0.3:5432/hapi"
+  HAPI_DB_USER: "hapi"

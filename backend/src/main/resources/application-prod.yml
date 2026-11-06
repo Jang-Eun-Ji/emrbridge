@@ -1,0 +1,29 @@
+# Activated with SPRING_PROFILES_ACTIVE=prod
+# Connection URLs/passwords come from environment variables (K8s Secrets).
+
+spring:
+  jpa:
+    show-sql: false
+
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+
+  analytics-db:
+    datasource:
+      url: ${SPRING_ANALYTICS_DB_DATASOURCE_URL}
+      username: ${SPRING_ANALYTICS_DB_DATASOURCE_USERNAME}
+      password: ${SPRING_ANALYTICS_DB_DATASOURCE_PASSWORD}
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+
+fhir:
+  server:
+    url: ${FHIR_SERVER_URL}
+
+app:
+  jwt:
+    secret: ${APP_JWT_SECRET}
+    expiration-ms: ${APP_JWT_EXPIRATION_MS:86400000}

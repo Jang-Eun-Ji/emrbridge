@@ -1,0 +1,20 @@
+# HTTP Ingress (IP로 접속). 도메인/HTTPS는 나중에 ManagedCertificate 추가.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: emrbridge
+  namespace: emrbridge
+  annotations:
+    kubernetes.ingress.allow-http: "true"
+    kubernetes.gke.io/ingress.class: "gce"
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80

@@ -45,18 +45,12 @@
 }
 
 .subtitle,
-.endpoint,
 .meta {
   color: var(--mat-sys-on-surface-variant);
 }
 
 .subtitle {
   margin: 4px 0 8px;
-}
-
-.endpoint {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
 }
 
 .arrow {

@@ -77,3 +77,14 @@ app:
     # HS256 secret (min 32 chars). Override in production via env APP_JWT_SECRET.
     secret: ${APP_JWT_SECRET:emrbridge-dev-jwt-secret-change-me-32chars}
     expiration-ms: ${APP_JWT_EXPIRATION_MS:86400000} # 24h
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when_authorized

@@ -14,7 +14,6 @@ interface PipelineStep {
   title: string;
   subtitle: string;
   description: string;
-  endpoint: string;
   icon: string;
 }
 
@@ -24,7 +23,6 @@ const steps: PipelineStep[] = [
     title: 'EMR',
     subtitle: 'Source clinical data',
     description: 'Load Synthea CSV files into the EMR database.',
-    endpoint: 'POST /api/emr/import/import/all',
     icon: 'database',
   },
   {
@@ -32,7 +30,6 @@ const steps: PipelineStep[] = [
     title: 'FHIR',
     subtitle: 'Standard resource conversion',
     description: 'Upload EMR records as HAPI FHIR R4 resources.',
-    endpoint: 'POST /api/fhir/upload/all',
     icon: 'sync_alt',
   },
   {
@@ -40,7 +37,6 @@ const steps: PipelineStep[] = [
     title: 'Analytics',
     subtitle: 'Star schema load',
     description: 'Build patient, disease, region, and time dimensions plus visit facts from FHIR.',
-    endpoint: 'POST /api/analytics/etl/run',
     icon: 'analytics',
   },
 ];
