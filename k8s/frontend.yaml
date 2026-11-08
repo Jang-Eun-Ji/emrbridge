@@ -47,6 +47,8 @@ kind: Service
 metadata:
   name: frontend
   namespace: emrbridge
+  annotations:
+    cloud.google.com/backend-config: '{"default":"emrbridge-long-timeout"}'
 spec:
   selector:
     app: frontend

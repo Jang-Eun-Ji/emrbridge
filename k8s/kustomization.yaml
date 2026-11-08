@@ -4,6 +4,7 @@ namespace: emrbridge
 resources:
   - namespace.yaml
   - configmap.yaml
+  - backendconfig.yaml
   - kafka.yaml
   - hapi.yaml
   - backend.yaml
