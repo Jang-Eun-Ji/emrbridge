@@ -36,23 +36,8 @@ The platform is built with Java, Spring Boot, Apache Kafka, PostgreSQL, and Angu
 
 The platform uses an event-driven architecture to process clinical resources asynchronously.
 
-```mermaid
-flowchart TD
-    A["Synthea CSV"] --> B["EMR PostgreSQL"]
-    B --> C["Spring Kafka Producer"]
-    C --> D["Kafka: EMR Events"]
-    D --> E["FHIR Conversion Consumer"]
-    E --> F["Kafka: Converted Resources"]
-    F --> G["FHIR Persistence Consumer"]
-    G --> H["HAPI FHIR R4"]
-    G --> I["Kafka: Persisted Events"]
+<img width="1346" height="1330" alt="image" src="https://github.com/user-attachments/assets/27df975b-99dc-416e-8e7c-46fc2b014e9c" />
 
-    I --> J["Conversion History & Pipeline Status"]
-    H --> K["Analytics ETL"]
-    K --> L["Analytics PostgreSQL"]
-    J --> L
-    L --> M["Angular Dashboard"]
-```
 
 **Processing workflow:**
 
@@ -165,17 +150,7 @@ Kafka runs as a self-hosted workload within GKE rather than as a Google-managed 
 
 ### 3. CI/CD Pipeline
 
-```mermaid
-flowchart TD
-    A["GitHub Push to main"] --> B["GitHub Actions"]
-    B --> C["Authenticate with GCP via WIF"]
-    C --> D["Build Docker Images"]
-    D --> E["Push Images to Artifact Registry"]
-    E --> F["Synchronize Secrets"]
-    F --> G["Apply Kubernetes Manifests"]
-    G --> H["Deploy to GKE Autopilot"]
-    H --> I["Roll Out SHA-tagged Images"]
-```
+<img width="1346" height="1082" alt="image" src="https://github.com/user-attachments/assets/74a23852-52e8-48d2-a055-5b4727827e12" />
 
 **Deployment process:**
 
